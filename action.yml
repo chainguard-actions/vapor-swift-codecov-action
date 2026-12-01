@@ -64,12 +64,11 @@ runs:
         PACKAGE_PATH: ${{ inputs.package_path != '' && format('--package-path={0}', inputs.package_path) || '' }}
         BUILD_PARAMETERS: ${{ format('{0}', inputs.build_parameters) }}
       run: |
-        build_args=()
-        if [ -n "$BUILD_PARAMETERS" ]; then
-          read -r -d '' -a build_args <<< "$BUILD_PARAMETERS" || true
-        fi
+        # Same whitespace split and glob as upstream's unquoted ${BUILD_PARAMETERS}.
+        # shellcheck disable=SC2086
+        build_args=($BUILD_PARAMETERS)
 
-        codecov_path="$(swift test ${PACKAGE_PATH:+"$PACKAGE_PATH"} ${build_args[@]+"${build_args[@]}"} --show-codecov-path)"
+        codecov_path="$(swift test ${PACKAGE_PATH:+"$PACKAGE_PATH"} ${build_args[@]+"${build_args[@]}"} --show-codecov-path)" || true
         covpath="$(dirname "$codecov_path")/default.profdata"
         
         # When the swiftbuild build system is used, the coverage objects are distinct shared libraries. When the legacy
@@ -139,12 +138,13 @@ runs:
       shell: bash
       run: |
         obj_args=()
-        while IFS= read -r -d '' obj; do
-          obj_args+=("--object=${obj}")
-        done <"${SWIFT_CODECOV_OBJECTS_FILE}"
+        if [ -n "${SWIFT_CODECOV_OBJECTS_FILE:-}" ] && [ -f "$SWIFT_CODECOV_OBJECTS_FILE" ]; then
+          while IFS= read -r -d '' obj; do
+            obj_args+=("--object=${obj}")
+          done <"$SWIFT_CODECOV_OBJECTS_FILE"
+        fi
 
-        xcrun_path="$(which xcrun || true)"
-        ${xcrun_path:+"$xcrun_path"} llvm-cov show \
+        $(which xcrun || true) llvm-cov show \
             --format=text \
             --ignore-filename-regex='/\.build/.*' \
             --instr-profile="${COVERAGE_DATA}" \
