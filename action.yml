@@ -64,10 +64,8 @@ runs:
         PACKAGE_PATH: ${{ inputs.package_path != '' && format('--package-path={0}', inputs.package_path) || '' }}
         BUILD_PARAMETERS: ${{ format('{0}', inputs.build_parameters) }}
       run: |
-        build_params=()
-        if [ -n "$BUILD_PARAMETERS" ]; then
-          read -r -d '' -a build_params <<< "$BUILD_PARAMETERS" || true
-        fi
+        # shellcheck disable=SC2206
+        build_params=($BUILD_PARAMETERS)   # same split and glob as upstream's unquoted ${BUILD_PARAMETERS}
         covpath="$(dirname "$(swift test ${PACKAGE_PATH:+"$PACKAGE_PATH"} ${build_params[@]+"${build_params[@]}"} --show-codecov-path)")/default.profdata"
         
         # When the swiftbuild build system is used, the coverage objects are distinct shared libraries. When the legacy
@@ -130,22 +128,15 @@ runs:
             ${cov_objs[@]+"${cov_objs[@]}"} \
             >"${PACKAGE_PATH}codecov.txt"
 
-        sanitize() { printf '%s' "$1" | tr -d '\n\r'; }
-        s_token="$(sanitize "${TOKEN}")"
-        s_pkgpath="$(sanitize "${PACKAGE_PATH}")"
-        s_rootdir="$(sanitize "${ROOTDIR}")"
-        s_group1="$(sanitize "${BASE_SHA}${CODECV_YML_PTH}${DIS_FILE_FIXES}${DISABLE_TELEM}${DRY_RUN}${ENV_VARS}${FAIL_CI_IF_ERR}")"
-        s_group2="$(sanitize "${FLAGS}${OVERRIDE_BRNCH}${OVERRIDE_BUILD}${OVERRIDE_B_URL}${OVERRIDE_COMIT}${OVERRIDE_PR}")"
-        s_group3="$(sanitize "${NAME}${SWIFT_PROJECT}${VERBOSE}")"
-
-        printf 'params={"token":"%s","files":"codecov.txt","disable_search":true,"working-directory":"%s"%s%s%s%s}\n' \
-          "${s_token}" \
-          "${s_pkgpath}" \
-          "${s_rootdir}" \
-          "${s_group1}" \
-          "${s_group2}" \
-          "${s_group3}" \
-          >>"${GITHUB_OUTPUT}"
+        params="$(printf '{"token":"%s","files":"codecov.txt","disable_search":true,"working-directory":"%s"%s%s%s%s}' \
+          "${TOKEN}" \
+          "${PACKAGE_PATH}" \
+          "${ROOTDIR}" \
+          "${BASE_SHA}${CODECV_YML_PTH}${DIS_FILE_FIXES}${DISABLE_TELEM}${DRY_RUN}${ENV_VARS}${FAIL_CI_IF_ERR}" \
+          "${FLAGS}${OVERRIDE_BRNCH}${OVERRIDE_BUILD}${OVERRIDE_B_URL}${OVERRIDE_COMIT}${OVERRIDE_PR}" \
+          "${NAME}${SWIFT_PROJECT}${VERBOSE}")"
+        safe_params="$(printf '%s' "${params}" | tr -d '\n\r')"
+        printf 'params=%s\n' "${safe_params}" >>"${GITHUB_OUTPUT}"
 
     - id: upload-coverage-report
       uses: chainguard-actions/codecov-codecov-action@0bfeadf05f87f79ee585e636846fba1b54d91fd2 # v7.0.0
